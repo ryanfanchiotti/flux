@@ -886,6 +886,8 @@ pub enum BinOp {
     BitAnd,
     BitShl,
     BitShr,
+    BitShlInt(Symbol),
+    BitShrInt(Symbol),
 }
 
 impl fmt::Debug for BinOp {
@@ -911,6 +913,8 @@ impl fmt::Debug for BinOp {
             BinOp::BitAnd => write!(f, "&"),
             BinOp::BitShl => write!(f, "<<"),
             BinOp::BitShr => write!(f, ">>"),
+            BinOp::BitShlInt(ty) => write!(f, "<< of {ty}"),
+            BinOp::BitShrInt(ty) => write!(f, ">> of {ty}"),
         }
     }
 }

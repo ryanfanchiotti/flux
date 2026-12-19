@@ -365,8 +365,14 @@ impl Expr {
         ExprKind::BinaryOp(op, e1.into(), e2.into()).intern()
     }
 
-    pub fn prim_rel(op: BinOp, e1: impl Into<Expr>, e2: impl Into<Expr>) -> Expr {
-        Expr::app(InternalFuncKind::Rel(op), List::empty(), List::from_arr([e1.into(), e2.into()]))
+    pub fn prim_rel(
+        op: BinOp,
+        integral_ty: Option<Symbol>,
+        e1: impl Into<Expr>,
+        e2: impl Into<Expr>,
+    ) -> Expr {
+        let rel = InternalFuncKind::Rel(op, integral_ty);
+        Expr::app(rel, List::empty(), List::from_arr([e1.into(), e2.into()]))
     }
 
     pub fn unit_struct(def_id: DefId) -> Expr {
@@ -874,9 +880,26 @@ pub enum BinOp {
     BitXor(Sort),
     BitShl(Sort),
     BitShr(Sort),
+    // The type of an integer to be shifted must be stored, as
+    // we must encode shifts of different types with different
+    // uninterpreted functions (ex: 1u8 << 7 != 1i8 << 7)
+    BitShlInt(Symbol),
+    BitShrInt(Symbol),
 }
 
 impl BinOp {
+    pub fn integral_ty(&self) -> Option<Symbol> {
+        if let BinOp::BitShlInt(ty) | BinOp::BitShrInt(ty) = self { Some(*ty) } else { None }
+    }
+
+    pub fn with_integral_ty(&self, integral_ty: Option<Symbol>) -> BinOp {
+        match (self, integral_ty) {
+            (BinOp::BitShl(Sort::Int), Some(ty)) => BinOp::BitShlInt(ty),
+            (BinOp::BitShr(Sort::Int), Some(ty)) => BinOp::BitShrInt(ty),
+            _ => self.clone(),
+        }
+    }
+
     /// Whether the operation has no interpretation in the logic and must always be encoded as an
     /// uninterpreted function, i.e., the bitwise operations on `int` (they are interpreted on
     /// bit vectors).
@@ -888,6 +911,8 @@ impl BinOp {
                 | BinOp::BitXor(Sort::Int)
                 | BinOp::BitShl(Sort::Int)
                 | BinOp::BitShr(Sort::Int)
+                | BinOp::BitShlInt(_)
+                | BinOp::BitShrInt(_)
         )
     }
 
@@ -908,6 +933,7 @@ impl BinOp {
             | BinOp::BitXor(sort)
             | BinOp::BitShl(sort)
             | BinOp::BitShr(sort) => sort,
+            BinOp::BitShlInt(_) | BinOp::BitShrInt(_) => &Sort::Int,
             BinOp::Iff
             | BinOp::Imp
             | BinOp::Or
@@ -970,7 +996,7 @@ impl Ctor {
 #[derive(Debug, Clone, TyEncodable, TyDecodable, PartialEq, Eq, Hash)]
 pub enum InternalFuncKind {
     /// UIF representing the relationship of a primop
-    Rel(BinOp),
+    Rel(BinOp, Option<Symbol>),
     // Conversions betweeen Sorts
     Cast,
 }
@@ -1842,6 +1868,8 @@ pub(crate) mod pretty {
                 | BinOp::BitOr(_)
                 | BinOp::BitShl(_)
                 | BinOp::BitShr(_)
+                | BinOp::BitShlInt(_)
+                | BinOp::BitShrInt(_)
                 | BinOp::BitXor(_) => Precedence::Bitvec,
             }
         }
@@ -1888,7 +1916,7 @@ pub(crate) mod pretty {
     impl Pretty for InternalFuncKind {
         fn fmt(&self, cx: &PrettyCx, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
-                InternalFuncKind::Rel(op) => w!(cx, f, "[{:?}]?", op),
+                InternalFuncKind::Rel(op, _) => w!(cx, f, "[{:?}]?", op),
                 InternalFuncKind::Cast => w!(cx, f, "cast"),
             }
         }
@@ -2204,8 +2232,8 @@ pub(crate) mod pretty {
                 BinOp::BitAnd(_) => w!(cx, f, "&"),
                 BinOp::BitOr(_) => w!(cx, f, "|"),
                 BinOp::BitXor(_) => w!(cx, f, "^"),
-                BinOp::BitShl(_) => w!(cx, f, "<<"),
-                BinOp::BitShr(_) => w!(cx, f, ">>"),
+                BinOp::BitShl(_) | BinOp::BitShlInt(_) => w!(cx, f, "<<"),
+                BinOp::BitShr(_) | BinOp::BitShrInt(_) => w!(cx, f, ">>"),
             }
         }
     }

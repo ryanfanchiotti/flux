@@ -164,6 +164,7 @@ where
                                 ConstKey::PrimOp(bin_op) => {
                                     Ok(rty::Expr::internal_func(InternalFuncKind::Rel(
                                         bin_op.clone(),
+                                        bin_op.integral_ty(),
                                     )))
                                 }
                                 ConstKey::Cast(..) => {

@@ -510,6 +510,8 @@ impl<'genv, 'tcx: 'genv, P: ConvPhase<'genv, 'tcx>> ConvCtxt<P> {
             fhir::BinOp::BitXor => rty::BinOp::BitXor(rty::Sort::Int),
             fhir::BinOp::BitShl => rty::BinOp::BitShl(rty::Sort::Int),
             fhir::BinOp::BitShr => rty::BinOp::BitShr(rty::Sort::Int),
+            fhir::BinOp::BitShlInt(ty) => rty::BinOp::BitShlInt(ty),
+            fhir::BinOp::BitShrInt(ty) => rty::BinOp::BitShrInt(ty),
             _ => {
                 span_bug!(
                     primop_prop.span,
@@ -2427,6 +2429,8 @@ impl<'genv, 'tcx: 'genv, P: ConvPhase<'genv, 'tcx>> ConvCtxt<P> {
             fhir::BinOp::BitXor => rty::BinOp::BitXor(rty::Sort::Int),
             fhir::BinOp::BitShl => rty::BinOp::BitShl(rty::Sort::Int),
             fhir::BinOp::BitShr => rty::BinOp::BitShr(rty::Sort::Int),
+            fhir::BinOp::BitShlInt(ty) => rty::BinOp::BitShlInt(ty),
+            fhir::BinOp::BitShrInt(ty) => rty::BinOp::BitShrInt(ty),
             _ => bug!("unsupported primop {op:?}"),
         }
     }
@@ -2453,6 +2457,8 @@ impl<'genv, 'tcx: 'genv, P: ConvPhase<'genv, 'tcx>> ConvCtxt<P> {
             fhir::BinOp::BitXor => rty::BinOp::BitXor(self.results().bin_op_sort(fhir_id)),
             fhir::BinOp::BitShl => rty::BinOp::BitShl(self.results().bin_op_sort(fhir_id)),
             fhir::BinOp::BitShr => rty::BinOp::BitShr(self.results().bin_op_sort(fhir_id)),
+            fhir::BinOp::BitShlInt(ty) => rty::BinOp::BitShlInt(ty),
+            fhir::BinOp::BitShrInt(ty) => rty::BinOp::BitShrInt(ty),
         }
     }
 

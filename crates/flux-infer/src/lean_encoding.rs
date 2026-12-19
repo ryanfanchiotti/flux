@@ -60,6 +60,8 @@ fn prim_op_lean_name(op: &BinOp) -> String {
         BinOp::BitXor(s) => format!("PrimOpBitXor{}", sort_name_fragment(s)),
         BinOp::BitShl(s) => format!("PrimOpBitShl{}", sort_name_fragment(s)),
         BinOp::BitShr(s) => format!("PrimOpBitShr{}", sort_name_fragment(s)),
+        BinOp::BitShlInt(ty) => format!("PrimOpBitShlInt{}", ty.as_str().to_uppercase()),
+        BinOp::BitShrInt(ty) => format!("PrimOpBitShrInt{}", ty.as_str().to_uppercase()),
         BinOp::Gt(s) => format!("PrimOpGt{}", sort_name_fragment(s)),
         BinOp::Ge(s) => format!("PrimOpGe{}", sort_name_fragment(s)),
         BinOp::Lt(s) => format!("PrimOpLt{}", sort_name_fragment(s)),

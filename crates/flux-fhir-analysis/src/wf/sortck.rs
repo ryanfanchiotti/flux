@@ -48,7 +48,9 @@ pub fn prim_op_sort(op: &fhir::BinOp) -> Option<(Vec<rty::Sort>, rty::Sort)> {
         | fhir::BinOp::BitOr
         | fhir::BinOp::BitXor
         | fhir::BinOp::BitShl
-        | fhir::BinOp::BitShr => Some((vec![rty::Sort::Int, rty::Sort::Int], rty::Sort::Int)),
+        | fhir::BinOp::BitShr
+        | fhir::BinOp::BitShlInt(_)
+        | fhir::BinOp::BitShrInt(_) => Some((vec![rty::Sort::Int, rty::Sort::Int], rty::Sort::Int)),
         _ => None,
     }
 }
@@ -513,6 +515,9 @@ impl<'genv, 'tcx> InferCtxt<'genv, 'tcx> {
                 self.check_expr(e2, &sort)?;
                 self.sort_of_bin_op.insert(*expr, sort.clone());
                 Ok(sort)
+            }
+            fhir::BinOp::BitShlInt(_) | fhir::BinOp::BitShrInt(_) => {
+                span_bug!(expr.span, "`{op:?}` can only be used in a primop application")
             }
         }
     }

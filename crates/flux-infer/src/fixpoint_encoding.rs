@@ -27,6 +27,7 @@ use flux_middle::{
     rty::{
         self, ESpan, EarlyReftParam, GenericArgsExt, InternalFuncKind, KVarArgsBuilder, Lambda,
         List, NameProvenance, PrettyMap, PrettyVar, QuantDom, SpecFuncKind, VariantIdx,
+        fold::{TypeFoldable, TypeFolder, TypeSuperFoldable},
     },
 };
 use itertools::Itertools;
@@ -1475,6 +1476,16 @@ pub struct ConstDeps {
     pub const_binds: Vec<fixpoint::Bind>,
 }
 
+struct InstantiateIntegralTy(Option<Symbol>);
+
+impl TypeFolder for InstantiateIntegralTy {
+    fn fold_expr(&mut self, expr: &rty::Expr) -> rty::Expr {
+        let expr = expr.super_fold_with(self);
+        let rty::ExprKind::BinaryOp(op, e1, e2) = expr.kind() else { return expr };
+        rty::Expr::binary_op(op.with_integral_ty(self.0), e1, e2).at_opt(expr.span())
+    }
+}
+
 impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
     pub fn new(
         genv: GlobalEnv<'genv, 'tcx>,
@@ -1584,14 +1595,16 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
         scx: &mut SortEncodingCtxt,
     ) -> QueryResult<fixpoint::Expr> {
         match internal_func {
-            InternalFuncKind::Rel(op) => {
+            InternalFuncKind::Rel(op, ty) => {
                 let did = self.def_id.map(|def_id| def_id.local_id());
-                let expr = if let Some(body) = self.genv.prim_rel_for(op, did)? {
-                    body.replace_bound_refts(args)
-                } else {
-                    rty::Expr::tt()
-                };
-                self.expr_to_fixpoint(&expr, scx)
+                let mut props = vec![];
+                for op in [op, &op.with_integral_ty(*ty)].into_iter().dedup() {
+                    if let Some(body) = self.genv.prim_rel_for(op, did)? {
+                        let body = body.fold_with(&mut InstantiateIntegralTy(*ty));
+                        props.push(body.replace_bound_refts(args));
+                    }
+                }
+                self.expr_to_fixpoint(&rty::Expr::and_from_iter(props), scx)
             }
             InternalFuncKind::Cast => {
                 let [rty::SortArg::Sort(from), rty::SortArg::Sort(to)] = &sort_args else {
@@ -1964,6 +1977,9 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
             | rty::BinOp::BitShr(sort) => {
                 bug!("unsupported operation `{op:?}` for sort `{sort:?}`");
             }
+            rty::BinOp::BitShlInt(_) | rty::BinOp::BitShrInt(_) => {
+                bug!("`{op:?}` must be encoded as an uninterpreted function");
+            }
         };
         Ok(fixpoint::Expr::BinaryOp(
             op,
@@ -2122,8 +2138,8 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
             rty::BinOp::BitAnd(_) => UifOp::BitAnd,
             rty::BinOp::BitOr(_) => UifOp::BitOr,
             rty::BinOp::BitXor(_) => UifOp::BitXor,
-            rty::BinOp::BitShl(_) => UifOp::BitShl,
-            rty::BinOp::BitShr(_) => UifOp::BitShr,
+            rty::BinOp::BitShl(_) | rty::BinOp::BitShlInt(_) => UifOp::BitShl,
+            rty::BinOp::BitShr(_) | rty::BinOp::BitShrInt(_) => UifOp::BitShr,
             rty::BinOp::Iff
             | rty::BinOp::Imp
             | rty::BinOp::Or
@@ -2406,9 +2422,25 @@ impl<'genv, 'tcx> ExprEncodingCtxt<'genv, 'tcx> {
         scx: &mut SortEncodingCtxt,
     ) -> QueryResult<Vec<fixpoint::Axiom>> {
         let fun_env = FunEnv::new(self.genv, def_id);
+        let mut shift_tys: FxIndexSet<_> = self
+            .const_env
+            .const_map
+            .keys()
+            .filter_map(|key| if let ConstKey::PrimOp(op) = key { op.integral_ty() } else { None })
+            .map(Some)
+            .collect();
+        if shift_tys.is_empty() {
+            shift_tys.insert(None);
+        }
         self.genv
             .axioms_for(def_id.local_id())?
-            .map(|axiom| self.axiom_to_fixpoint(axiom, &fun_env, scx))
+            .flat_map(|axiom| {
+                shift_tys
+                    .iter()
+                    .map(|ty| axiom.fold_with(&mut InstantiateIntegralTy(*ty)))
+                    .unique_by(|axiom| axiom.body.skip_binder_ref().expr.clone())
+            })
+            .map(|axiom| self.axiom_to_fixpoint(&axiom, &fun_env, scx))
             .try_collect()
     }
 

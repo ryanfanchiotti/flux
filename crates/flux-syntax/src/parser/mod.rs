@@ -608,6 +608,31 @@ fn parse_binop(cx: &mut ParseCtxt) -> ParseResult<BinOp> {
     Ok(op)
 }
 
+fn parse_prim_op(cx: &mut ParseCtxt) -> ParseResult<BinOp> {
+    cx.expect(token::OpenBracket)?;
+    let mut op = parse_binop(cx)?;
+    if let BinOp::BitShl | BinOp::BitShr = op
+        && cx.advance_if(sym::of)
+    {
+        let ty = parse_integral_ty(cx)?;
+        op = if let BinOp::BitShl = op { BinOp::BitShlInt(ty) } else { BinOp::BitShrInt(ty) };
+    }
+    cx.expect(token::CloseBracket)?;
+    Ok(op)
+}
+
+fn parse_integral_ty(cx: &mut ParseCtxt) -> ParseResult<Symbol> {
+    const INTEGRAL_TYS: [&str; 12] =
+        ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize"];
+    if let token::Ident(name, _) = cx.at(0).kind
+        && INTEGRAL_TYS.contains(&name.as_str())
+    {
+        cx.advance();
+        return Ok(name);
+    }
+    Err(cx.unexpected_token(vec![Expected::Str("integer type")]))
+}
+
 /// ```text
 /// ⟨primop_prop⟩ := local? property ⟨ident⟩ [ ⟨bin_op⟩ ] ( ⟨refine_param⟩,* ) ⟨block⟩
 /// ```
@@ -620,9 +645,7 @@ fn parse_primop_property(cx: &mut ParseCtxt) -> ParseResult<PrimOpProp> {
     let name = parse_ident(cx)?;
 
     // Parse the operator
-    cx.expect(token::OpenBracket)?;
-    let op = parse_binop(cx)?;
-    cx.expect(token::CloseBracket)?;
+    let op = parse_prim_op(cx)?;
 
     // Parse the args
     let params = parens(cx, Comma, |cx| parse_refine_param(cx, RequireSort::No))?;
@@ -1668,9 +1691,7 @@ fn parse_atom(cx: &mut ParseCtxt, allow_struct: bool) -> ParseResult<Expr> {
 
 fn parse_prim_uif(cx: &mut ParseCtxt) -> ParseResult<Expr> {
     let lo = cx.lo();
-    cx.expect(token::OpenBracket)?;
-    let op = parse_binop(cx)?;
-    cx.expect(token::CloseBracket)?;
+    let op = parse_prim_op(cx)?;
     let hi = cx.hi();
     Ok(Expr { kind: ExprKind::PrimUIF(op), node_id: cx.next_node_id(), span: cx.mk_span(lo, hi) })
 }
@@ -1966,7 +1987,9 @@ impl Precedence {
             BinOp::BitOr => Precedence::BitOr,
             BinOp::BitXor => Precedence::BitXor,
             BinOp::BitAnd => Precedence::BitAnd,
-            BinOp::BitShl | BinOp::BitShr => Precedence::Shift,
+            BinOp::BitShl | BinOp::BitShr | BinOp::BitShlInt(_) | BinOp::BitShrInt(_) => {
+                Precedence::Shift
+            }
             BinOp::Add | BinOp::Sub => Precedence::Sum,
             BinOp::Mul | BinOp::Div | BinOp::Mod => Precedence::Product,
         }
